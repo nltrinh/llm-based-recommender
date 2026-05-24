@@ -84,7 +84,7 @@ class MongoSearchService:
     async def hybrid_search(self, query: str, limit: int = 5, k: int = 60) -> list[dict]:
         """Tìm kiếm lai (Hybrid Search) kết hợp Vector & Keyword Search bằng Reciprocal Rank Fusion (RRF)"""
         # Thu thập ứng viên rộng hơn giới hạn limit để thực hiện xếp hạng lại
-        retrieval_limit = limit * 2
+        retrieval_limit = limit * 4  # Tăng lên x4 để reranker có nhiều ứng viên hơn
         
         # Chạy song song Vector Search và Keyword Search
         vector_task = self.semantic_search(query, limit=retrieval_limit)
@@ -118,13 +118,20 @@ class MongoSearchService:
 
         # 3. Sắp xếp giảm dần theo điểm RRF
         sorted_doc_ids = sorted(rrf_scores.keys(), key=lambda x: rrf_scores[x], reverse=True)
-        
+
         hybrid_results = []
-        for doc_id in sorted_doc_ids[:limit]:
+        seen_titles = set()  # Theo dõi title để khử trùng lặp
+        for doc_id in sorted_doc_ids:
+            if len(hybrid_results) >= limit:
+                break
             doc = dict(document_map[doc_id])
+            title = doc.get("title", "").strip().lower()
+            if title in seen_titles:
+                continue  # Bỏ qua sản phẩm có tên trùng
+            seen_titles.add(title)
             doc["score"] = rrf_scores[doc_id]  # Ghi đè score bằng điểm lai RRF
             hybrid_results.append(doc)
-            
+
         return hybrid_results
 
 mongo_search_svc = MongoSearchService()
